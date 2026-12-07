@@ -192,13 +192,15 @@ func TestGormCredentialUpdate(t *testing.T) {
 
 	revokedAt := time.Now().UTC().Truncate(time.Second)
 	updated, err := repo.Update(ctx,
-		domain.Credential{ID: "c1", Name: "renamed", RevokedAt: &revokedAt},
+		domain.Credential{ID: "c1", Name: "renamed", RevokedAt: &revokedAt, RevocationReason: strPtr("expired")},
 	)
 	require.NoError(t, err)
 	require.Len(t, updated, 1)
 	assert.Equal(t, "renamed", updated[0].Name)
 	require.NotNil(t, updated[0].RevokedAt)
 	assert.WithinDuration(t, revokedAt, *updated[0].RevokedAt, time.Second)
+	require.NotNil(t, updated[0].RevocationReason)
+	assert.Equal(t, "expired", *updated[0].RevocationReason)
 }
 
 // Approve reassigns issuer_user_id from the submitting holder to the reviewing

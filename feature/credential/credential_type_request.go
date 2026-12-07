@@ -40,6 +40,6 @@ type CredentialTypeRejectRequest struct {
 
 func (r CredentialTypeRejectRequest) Validate() error {
 	return validation.ValidateStruct(&r,
-		validation.Field(&r.Reason, validation.Required, validation.Length(1, 1024)),
+		validation.Field(&r.Reason, validation.Length(0, 1024)),
 	)
 }

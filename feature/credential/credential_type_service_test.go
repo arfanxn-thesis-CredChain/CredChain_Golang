@@ -190,6 +190,14 @@ func TestCredentialTypeService_Submit_Approve_Reject_Lifecycle(t *testing.T) {
 	assert.Equal(t, "Scope too narrow", *rejected.RejectionReason)
 	assert.NotNil(t, rejected.RejectedAt)
 
+	// 8b. The rejection reason is optional; a blank reason stores NULL
+	proposal3, err := svc.Submit(holderCtx, "Diploma in Welding")
+	require.NoError(t, err)
+	rejectedBlank, err := svc.Reject(issuerCtx, proposal3.Id, "  ")
+	require.NoError(t, err)
+	assert.Equal(t, domain.ReferenceStatusRejected, rejectedBlank.Status())
+	assert.Nil(t, rejectedBlank.RejectionReason)
+
 	// 9. Approving rejected row fails
 	_, err = svc.Approve(issuerCtx, proposal2.Id)
 	require.ErrorAs(t, err, &de)

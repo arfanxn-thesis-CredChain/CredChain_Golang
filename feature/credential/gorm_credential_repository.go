@@ -622,6 +622,12 @@ func (r *gormCredentialRepository) updateBatchCase(ctx context.Context, items []
 		}
 		return *c.RevokerUserID, true
 	})
+	addCol("revocation_reason", func(c domain.Credential) (interface{}, bool) {
+		if c.RevocationReason == nil {
+			return nil, false
+		}
+		return *c.RevocationReason, true
+	})
 	addCol("extract_enqueued_at", func(c domain.Credential) (interface{}, bool) {
 		if c.ExtractEnqueuedAt == nil {
 			return nil, false

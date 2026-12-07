@@ -34,6 +34,7 @@ type Credential struct {
 	ExtractedAt          *time.Time              `json:"extracted_at"`
 	IssuedAt             time.Time               `json:"issued_at"`
 	RevokedAt            *time.Time              `json:"revoked_at"`
+	RevocationReason     *string                 `json:"revocation_reason"`
 	ExpiresAt            *time.Time              `json:"expires_at"`
 	Status               domain.CredentialStatus `json:"status"`
 	ActivatedAt          *time.Time              `json:"activated_at"`
@@ -75,6 +76,7 @@ func FromDomainCredential(c domain.Credential) Credential {
 		ExtractedAt:          c.ExtractedAt,
 		IssuedAt:             c.IssuedAt,
 		RevokedAt:            c.RevokedAt,
+		RevocationReason:     c.RevocationReason,
 		ExpiresAt:            c.ExpiresAt,
 		Status:               c.Status(),
 		ActivatedAt:          c.ActivatedAt,

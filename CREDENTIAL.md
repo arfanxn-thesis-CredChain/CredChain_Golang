@@ -258,7 +258,7 @@ Notes:
 | `/api/competencies/:id` | DELETE | Issuer+ (on-chain) | `Destroy` | Delete a competency |
 | `/api/{credential-types,issuer-organizations,competencies}/submit` | POST | Authenticated | `Submit` | Propose a pending reference; each prefix is a separate route |
 | `/api/{credential-types,issuer-organizations,competencies}/:id/approve` | POST | Issuer+ (on-chain) | `Approve` | Approve a pending reference |
-| `/api/{credential-types,issuer-organizations,competencies}/:id/reject` | POST | Issuer+ (on-chain) | `Reject` | Reject a pending reference |
+| `/api/{credential-types,issuer-organizations,competencies}/:id/reject` | POST | Issuer+ (on-chain) | `Reject` | Reject a pending reference; JSON body `{"reason": "..."}`, reason optional (0-1024) |
 | `/api/users/self/credentials` | GET | Authenticated | `SelfPaginate` | Scoped to `holder_user_id == auth_user.id` |
 | `/api/users/self/credentials/:id` | GET | Authenticated | `SelfFind` | 404 if not owned (no ID leak) |
 | `/api/notifications` | GET | Authenticated (no role gate) | `List` | Self-only notifications list with keyset pagination (`?status=all\|unread&limit=N&cursor=...`) |

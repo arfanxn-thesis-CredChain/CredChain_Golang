@@ -233,12 +233,12 @@ func (s *credentialIssuerOrganizationService) Approve(ctx context.Context, id st
 	return &out, nil
 }
 
-// Reject transitions a pending issuer organization proposal to rejected with a reason.
+// Reject transitions a pending issuer organization proposal to rejected with an optional reason.
 // Rejection applies only to pending rows.
 func (s *credentialIssuerOrganizationService) Reject(ctx context.Context, id string, reason string) (*domain.CredentialIssuerOrganization, error) {
-	trimmedReason := strings.TrimSpace(reason)
-	if trimmedReason == "" {
-		return nil, domain.NewError(domain.CodeSystemValidation)
+	var rejectionReason *string
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		rejectionReason = &trimmed
 	}
 	u, err := httpContext.GetUser(ctx)
 	if err != nil || u == nil {
@@ -265,7 +265,7 @@ func (s *credentialIssuerOrganizationService) Reject(ctx context.Context, id str
 		Active:          false,
 		RejecterUserId:  &u.Id,
 		RejectedAt:      &now,
-		RejectionReason: &trimmedReason,
+		RejectionReason: rejectionReason,
 	}
 	updated, err := s.orgRepo.Update(ctx, updatePayload)
 	if err != nil {

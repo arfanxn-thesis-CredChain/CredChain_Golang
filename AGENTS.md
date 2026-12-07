@@ -478,7 +478,7 @@ All under `/api` prefix. Middleware order: `ErrorLoggerMiddleware` → `I18nMidd
 | POST/PUT/DELETE | `/api/competencies[/:id]` | Issuer+ | Competency CRUD |
 | POST | `/api/{credential-types,issuer-organizations,competencies}/submit` | Authenticated | Propose a pending reference; braces denote three separate prefixes |
 | POST | `/api/{credential-types,issuer-organizations,competencies}/:id/approve` | Issuer+ | Approve a pending reference |
-| POST | `/api/{credential-types,issuer-organizations,competencies}/:id/reject` | Issuer+ | Reject a pending reference |
+| POST | `/api/{credential-types,issuer-organizations,competencies}/:id/reject` | Issuer+ | Reject a pending reference (optional reason) |
 | GET | `/api/user-units` | Authenticated | List organizational units |
 | POST/PUT/DELETE | `/api/user-units[/:id]` | Admin+ | User unit CRUD |
 | GET | `/api/overview` | Authenticated (no role gate) | Role-conditional dashboard: credential counts, user counts, recents, chain details. Optional `?limit=N` controls recent items per category (default 5). Issuer+ get system-wide data; Holder get own only. Credential counts include total, active, pending_review, rejected, expired, revoked, pending, and failed, all scoped by the existing issued_at date range. Review counts match Credential List filters: pending_review checks null activated_at/rejected_at; rejected checks non-null rejected_at; expired checks activated_at non-null, revoked_at null, and expires_at <= now. These are not recap's mutually exclusive lifecycle buckets. Pending/failed remain independent extraction counts and can overlap review categories. |

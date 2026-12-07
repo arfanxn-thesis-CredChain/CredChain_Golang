@@ -40,6 +40,6 @@ type CompetencyRejectRequest struct {
 
 func (r CompetencyRejectRequest) Validate() error {
 	return validation.ValidateStruct(&r,
-		validation.Field(&r.Reason, validation.Required, validation.Length(1, 1024)),
+		validation.Field(&r.Reason, validation.Length(0, 1024)),
 	)
 }

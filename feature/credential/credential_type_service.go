@@ -232,12 +232,12 @@ func (s *credentialTypeService) Approve(ctx context.Context, id string) (*domain
 	return &out, nil
 }
 
-// Reject transitions a pending credential type proposal to rejected with a reason.
+// Reject transitions a pending credential type proposal to rejected with an optional reason.
 // Rejection applies only to pending rows.
 func (s *credentialTypeService) Reject(ctx context.Context, id string, reason string) (*domain.CredentialType, error) {
-	trimmedReason := strings.TrimSpace(reason)
-	if trimmedReason == "" {
-		return nil, domain.NewError(domain.CodeSystemValidation)
+	var rejectionReason *string
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		rejectionReason = &trimmed
 	}
 	u, err := httpContext.GetUser(ctx)
 	if err != nil || u == nil {
@@ -264,7 +264,7 @@ func (s *credentialTypeService) Reject(ctx context.Context, id string, reason st
 		Active:          false,
 		RejecterUserId:  &u.Id,
 		RejectedAt:      &now,
-		RejectionReason: &trimmedReason,
+		RejectionReason: rejectionReason,
 	}
 	updated, err := s.typeRepo.Update(ctx, updatePayload)
 	if err != nil {
