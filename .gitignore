@@ -55,7 +55,7 @@ docker/anvil/data/
 # User uploads
 uploads/
 
-# Benchmark output directory
+# Local benchmark output (archived in archive/credential-extraction-benchmark)
 benchmarks/
 
 # Superpowers artifacts

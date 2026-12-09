@@ -48,7 +48,6 @@ make dev                            # Hot reload via Air (requires `go install g
 make test                           # go test ./...
 make lint                           # go vet + gofmt
 make get-google-id-token            # Obtain Google ID token via OAuth (for Postman)
-make credential-extraction-benchmark
 
 # migrate / seed / seed-chain / init-super-admin are NOT standalone targets —
 # they run automatically inside `make local-up` (init-super-admin) and `make dev-up`
@@ -134,7 +133,6 @@ CredChain_Golang/
     migrate.go          → inline migrateUp / migrateDown (private helpers)
     migrate_mongo.go    → MongoDB index migrations
     seed.go, seed_chain.go → database fixtures and chain registration
-    credential_extraction_benchmark.go → extraction benchmark CLI
     init_super_admin.go → initSuperAdmin* helpers, FX lifecycle, explicit shutdown
     get_google_id_token.go → CLI to obtain ID token via Authorization Code Flow
   config/               → env loading (godotenv), required-field validation (pointer types)
@@ -222,7 +220,7 @@ CredChain_Golang/
     fixtures/         → NewDomainUser, NewModelUser, NewDomainUserToken, NewWallet, TestWalletEncryptionKey
     gintest/          → NewContext, LoadTestI18nBundle
     mocks/            → testify mocks: repos, UoW, AuthorityService, UserPolicy, GoogleOAuthClient, bindings
-  Makefile              → 18 declared .PHONY targets
+  Makefile              → 17 declared .PHONY targets
   Dockerfile            → multi-stage Go 1.25-alpine → alpine:3.19
   docker-compose.yml    → anvil + backend + nginx + postgres:15-alpine + mongo:8.0
   .air.toml             → hot reload config

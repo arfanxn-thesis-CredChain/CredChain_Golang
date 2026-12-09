@@ -10,7 +10,7 @@ ENV_FILE ?= .env
 
 .PHONY: help local-up build-push prod-up down local-fresh prod-fresh logs backup restore \
 	dev-up dev-fresh dev test lint get-google-id-token \
-	credential-extraction-benchmark wait-golang
+	wait-golang
 
 help:
 	@echo "CredChain — make targets"
@@ -34,7 +34,6 @@ help:
 	@echo "  test      go test ./..."
 	@echo "  lint      go vet + gofmt"
 	@echo "  get-google-id-token          Obtain Google ID token (Postman)"
-	@echo "  credential-extraction-benchmark   Run extraction benchmark"
 
 # ---------------------------------------------------------------- full stack (Docker)
 
@@ -143,21 +142,6 @@ lint:
 
 get-google-id-token:
 	go run main.go get-google-id-token --env $(ENV_FILE)
-
-CREDENTIAL_EXTRACTION_BENCH_COUNT ?= 3
-CREDENTIAL_EXTRACTION_BENCH_DIRECTORY ?= benchmarks/credential-extraction
-CREDENTIAL_EXTRACTION_BENCH_CSV ?=
-CREDENTIAL_EXTRACTION_BENCH_PROFILE ?=
-
-credential-extraction-benchmark:
-	mkdir -p $(CREDENTIAL_EXTRACTION_BENCH_DIRECTORY)
-	@FLAGS="" && \
-	if [ -n "$(CREDENTIAL_EXTRACTION_BENCH_CSV)" ]; then FLAGS="$$FLAGS --output $(CREDENTIAL_EXTRACTION_BENCH_DIRECTORY)/results.csv"; fi && \
-	if [ -n "$(CREDENTIAL_EXTRACTION_BENCH_PROFILE)" ]; then FLAGS="$$FLAGS --cpuprofile $(CREDENTIAL_EXTRACTION_BENCH_DIRECTORY)/cpu.prof --memprofile $(CREDENTIAL_EXTRACTION_BENCH_DIRECTORY)/mem.prof --trace $(CREDENTIAL_EXTRACTION_BENCH_DIRECTORY)/trace.out"; fi && \
-	go run main.go credential-extraction-benchmark \
-		--count $(CREDENTIAL_EXTRACTION_BENCH_COUNT) \
-		$$FLAGS \
-		--env $(ENV_FILE)
 
 # ---------------------------------------------------------------- backup / restore
 # Creds read from each container's own env (.env.docker), so no Makefile var juggling.

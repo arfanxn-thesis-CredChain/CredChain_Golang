@@ -29,7 +29,6 @@ CredChain_Golang/
 ├── locales/          # en.json + id.json
 ├── scripts/          # setup-contracts.py (required by Makefile contract deploy)
 ├── tests/            # Test helpers, fixtures, gintest, mocks
-├── benchmarks/        # credential extraction benchmark harness
 ├── docs/              # project documentation records
 └── docker/           # Compose bind-mount data and configuration: postgres, mongo, anvil, nginx
 ```
