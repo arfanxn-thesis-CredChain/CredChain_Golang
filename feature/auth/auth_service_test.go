@@ -8,6 +8,7 @@ import (
 
 	"CredChain_Golang/config"
 	"CredChain_Golang/domain"
+	"CredChain_Golang/infrastructure/crypto"
 	"CredChain_Golang/tests/fixtures"
 	"CredChain_Golang/tests/mocks"
 
@@ -17,20 +18,39 @@ import (
 	"gorm.io/gorm"
 )
 
+const testGoogleClientID = "test-client-id"
+
 func mkAuthSvcCfg() *config.Config {
 	s := "test-secret"
 	access := 15
 	refresh := 168
+	clientID := testGoogleClientID
 	return &config.Config{
 		JWTSecret:              &s,
 		JWTAccessExpiryMinutes: &access,
 		JWTRefreshExpiryHours:  &refresh,
+		GoogleClientID:         &clientID,
 	}
+}
+
+func TestAuthService_GoogleLogin_MissingClientIDRejected(t *testing.T) {
+	cfg := mkAuthSvcCfg()
+	cfg.GoogleClientID = nil
+	oauthClient := &mocks.MockGoogleOAuthClient{}
+
+	svc := NewAuthService(AuthServiceParams{OAuthClient: oauthClient, Config: cfg})
+
+	_, _, _, err := svc.GoogleLogin(context.Background(), "ok-token")
+	var de *domain.Error
+	if assert.ErrorAs(t, err, &de) {
+		assert.Equal(t, domain.CodeSystemInternal, de.Code)
+	}
+	oauthClient.AssertNotCalled(t, "Validate", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestAuthService_GoogleLogin_InvalidToken(t *testing.T) {
 	oauthClient := &mocks.MockGoogleOAuthClient{}
-	oauthClient.On("Validate", mock.Anything, "bad-token", "").Return(nil, errors.New("invalid"))
+	oauthClient.On("Validate", mock.Anything, "bad-token", testGoogleClientID).Return(nil, errors.New("invalid"))
 
 	svc := NewAuthService(AuthServiceParams{
 		UserRepo:      &mocks.MockUserRepository{},
@@ -49,7 +69,7 @@ func TestAuthService_GoogleLogin_InvalidToken(t *testing.T) {
 
 func TestAuthService_GoogleLogin_EmptyEmail(t *testing.T) {
 	oauthClient := &mocks.MockGoogleOAuthClient{}
-	oauthClient.On("Validate", mock.Anything, "ok-token", "").Return(&idtoken.Payload{
+	oauthClient.On("Validate", mock.Anything, "ok-token", testGoogleClientID).Return(&idtoken.Payload{
 		Claims: map[string]any{},
 	}, nil)
 
@@ -70,7 +90,7 @@ func TestAuthService_GoogleLogin_EmptyEmail(t *testing.T) {
 
 func TestAuthService_GoogleLogin_UserNotFound(t *testing.T) {
 	oauthClient := &mocks.MockGoogleOAuthClient{}
-	oauthClient.On("Validate", mock.Anything, "ok-token", "").Return(&idtoken.Payload{
+	oauthClient.On("Validate", mock.Anything, "ok-token", testGoogleClientID).Return(&idtoken.Payload{
 		Claims: map[string]any{"email": "missing@x.com"},
 	}, nil)
 
@@ -94,7 +114,7 @@ func TestAuthService_GoogleLogin_UserNotFound(t *testing.T) {
 
 func TestAuthService_GoogleLogin_Success(t *testing.T) {
 	oauthClient := &mocks.MockGoogleOAuthClient{}
-	oauthClient.On("Validate", mock.Anything, "ok-token", "").Return(&idtoken.Payload{
+	oauthClient.On("Validate", mock.Anything, "ok-token", testGoogleClientID).Return(&idtoken.Payload{
 		Claims: map[string]any{"email": "alice@x.com"},
 	}, nil)
 
@@ -104,8 +124,10 @@ func TestAuthService_GoogleLogin_Success(t *testing.T) {
 
 	tokenRepo := &mocks.MockUserTokenRepository{}
 	tokenRepo.On("RevokeByUserIdAndType", mock.Anything, mock.Anything, domain.UserTokenTypeRefresh).Return(0, nil)
-	tokenRepo.On("Store", mock.Anything, mock.Anything).Return(
-		[]domain.UserToken{fixtures.NewDomainUserToken()}, nil)
+	var persisted string
+	tokenRepo.On("Store", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		persisted = args.Get(1).([]domain.UserToken)[0].Token
+	}).Return([]domain.UserToken{fixtures.NewDomainUserToken()}, nil)
 
 	svc := NewAuthService(AuthServiceParams{
 		UserRepo:      repo,
@@ -120,11 +142,13 @@ func TestAuthService_GoogleLogin_Success(t *testing.T) {
 	assert.NotEmpty(t, user.Email)
 	assert.NotEmpty(t, token.Token)
 	assert.NotEmpty(t, accessToken)
+	// Only the hash is persisted; the raw token goes back to the client.
+	assert.Equal(t, crypto.HashToken(token.Token), persisted)
 }
 
 func TestAuthService_Refresh_TokenNotFound(t *testing.T) {
 	repo := &mocks.MockUserTokenRepository{}
-	repo.On("FindByToken", mock.Anything, "nope").Return(nil, gorm.ErrRecordNotFound)
+	repo.On("FindByToken", mock.Anything, crypto.HashToken("nope")).Return(nil, gorm.ErrRecordNotFound)
 
 	svc := NewAuthService(AuthServiceParams{
 		UserRepo:      &mocks.MockUserRepository{},
@@ -144,7 +168,7 @@ func TestAuthService_Refresh_TokenNotFound(t *testing.T) {
 func TestAuthService_Refresh_TokenRevoked(t *testing.T) {
 	repo := &mocks.MockUserTokenRepository{}
 	now := time.Now()
-	repo.On("FindByToken", mock.Anything, "revoked").Return(&domain.UserToken{
+	repo.On("FindByToken", mock.Anything, crypto.HashToken("revoked")).Return(&domain.UserToken{
 		RevokedAt: &now,
 	}, nil)
 
@@ -166,7 +190,7 @@ func TestAuthService_Refresh_TokenRevoked(t *testing.T) {
 func TestAuthService_Refresh_TokenExpired(t *testing.T) {
 	repo := &mocks.MockUserTokenRepository{}
 	exp := time.Now().Add(-time.Hour)
-	repo.On("FindByToken", mock.Anything, "expired").Return(&domain.UserToken{
+	repo.On("FindByToken", mock.Anything, crypto.HashToken("expired")).Return(&domain.UserToken{
 		ExpiresAt: &exp,
 	}, nil)
 
@@ -187,7 +211,7 @@ func TestAuthService_Refresh_TokenExpired(t *testing.T) {
 
 func TestAuthService_Refresh_Success(t *testing.T) {
 	tokenRepo := &mocks.MockUserTokenRepository{}
-	tokenRepo.On("FindByToken", mock.Anything, "ok").Return(&domain.UserToken{
+	tokenRepo.On("FindByToken", mock.Anything, crypto.HashToken("ok")).Return(&domain.UserToken{
 		UserId: "u1", ExpiresAt: nil,
 	}, nil)
 
@@ -200,8 +224,10 @@ func TestAuthService_Refresh_Success(t *testing.T) {
 	uow.On("UserToken").Return(tokenRepo)
 
 	tokenRepo.On("Update", mock.Anything, mock.Anything).Return(&domain.UserToken{}, nil)
-	tokenRepo.On("Store", mock.Anything, mock.Anything).Return(
-		[]domain.UserToken{fixtures.NewDomainUserToken()}, nil)
+	var persisted string
+	tokenRepo.On("Store", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		persisted = args.Get(1).([]domain.UserToken)[0].Token
+	}).Return([]domain.UserToken{fixtures.NewDomainUserToken()}, nil)
 
 	svc := NewAuthService(AuthServiceParams{
 		UserRepo:      userRepo,
@@ -216,11 +242,12 @@ func TestAuthService_Refresh_Success(t *testing.T) {
 	assert.NotEmpty(t, user.Id)
 	assert.NotEmpty(t, token.Token)
 	assert.NotEmpty(t, accessToken)
+	assert.Equal(t, crypto.HashToken(token.Token), persisted)
 }
 
 func TestAuthService_Refresh_DeletedUserRejected(t *testing.T) {
 	tokenRepo := &mocks.MockUserTokenRepository{}
-	tokenRepo.On("FindByToken", mock.Anything, "ok").Return(&domain.UserToken{UserId: "u1"}, nil)
+	tokenRepo.On("FindByToken", mock.Anything, crypto.HashToken("ok")).Return(&domain.UserToken{UserId: "u1"}, nil)
 	userRepo := &mocks.MockUserRepository{}
 	u := fixtures.NewDomainUser(fixtures.WithID("u1"))
 	now := time.Now()
@@ -239,7 +266,7 @@ func TestAuthService_Refresh_DeletedUserRejected(t *testing.T) {
 
 func TestAuthService_Refresh_DatabaseFailureIsNotInvalidSession(t *testing.T) {
 	repo := &mocks.MockUserTokenRepository{}
-	repo.On("FindByToken", mock.Anything, "ok").Return(nil, errors.New("database unavailable"))
+	repo.On("FindByToken", mock.Anything, crypto.HashToken("ok")).Return(nil, errors.New("database unavailable"))
 	svc := NewAuthService(AuthServiceParams{UserTokenRepo: repo, Config: mkAuthSvcCfg()})
 	_, _, _, err := svc.Refresh(context.Background(), "ok")
 	var de *domain.Error
@@ -267,7 +294,7 @@ func TestAuthService_LogoutByToken_OnlyActiveCredentialsRevoke(t *testing.T) {
 			if state == "database" {
 				lookupErr = errors.New("database down")
 			}
-			repo.On("FindByToken", mock.Anything, "token").Return(&token, lookupErr)
+			repo.On("FindByToken", mock.Anything, crypto.HashToken("token")).Return(&token, lookupErr)
 			if state == "active" {
 				repo.On("RevokeByUserIdAndType", mock.Anything, "u1", domain.UserTokenTypeRefresh).Return(1, nil)
 			}

@@ -8,7 +8,9 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+# Set by BuildKit per --platform; empty under the legacy builder, so Go targets the host arch.
+ARG TARGETARCH
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH
 RUN go build -ldflags="-s -w" -o /server ./main.go
 
 # ---- final stage ----

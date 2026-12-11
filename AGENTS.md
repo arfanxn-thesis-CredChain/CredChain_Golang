@@ -222,7 +222,7 @@ CredChain_Golang/
     mocks/            → testify mocks: repos, UoW, AuthorityService, UserPolicy, GoogleOAuthClient, bindings
   Makefile              → 17 declared .PHONY targets
   Dockerfile            → multi-stage Go 1.25-alpine → alpine:3.19
-  docker-compose.yml    → anvil + backend + nginx + postgres:15-alpine + mongo:8.0
+  docker-compose.yml    → anvil + golang + nginx + postgres:15-alpine + mongo:8.0
   .air.toml             → hot reload config
   go.mod                → module CredChain_Golang (underscore), Go 1.25.1
   CredChain_postman_collection.json → API testing collection
@@ -281,7 +281,7 @@ Feature folders generally use these file roles:
 
 | Helper | Purpose |
 |--------|---------|
-| `ApplyFilters(db, filters, allowedColumns, columnPrefix)` | Maps all 14 `domainQuery.Filter` operators to GORM Where clauses, gated by a column allowlist with optional table prefix |
+| `ApplyFilters(db, filters, allowedColumns, columnPrefix)` | Maps all 16 `domainQuery.Filter` operators to GORM Where clauses, gated by a column allowlist with optional table prefix |
 | `ApplySorts(db, query, allowedColumns, defaultSort, mapper, tiebreaker)` | Applies sort clauses with column allowlist, falls back to `defaultSort` when no sorts or all filtered out; supports column name translation via `mapper`; appends `tiebreaker` (e.g., `"id ASC"`) for deterministic pagination |
 | `ApplyPagination(db, query)` | Applies `LIMIT`/`OFFSET` when query has pagination |
 | `BuildCaseColumnSQL(idColumn, col, pairs)` | Generates `col = CASE idColumn WHEN ? THEN ? ELSE col END` for batch partial UPDATEs |
@@ -341,6 +341,7 @@ Adding a new `domain.Code*` constant requires updating: `mapper.go` (both `CodeT
 - **Token rotation:** `Update` conditionally consumes an unrevoked, unexpired refresh token with one atomic UPDATE, setting both `last_used_at` and `revoked_at`, then reads the result. Consumption and successor creation run in one UoW; a consumed token cannot mint another successor. No revoked-token reuse grace. Missing/revoked/expired credentials are authentication failures; database failures remain system errors. Soft-deleted users cannot refresh.
 - **Login flow:** revokes all existing refresh tokens before issuing new ones.
 - **Token generation:** `crypto.MustGenerateRandomHex32()` returns a 32-byte (64-char hex) cryptographically secure random string.
+- **Hash at rest:** `user_tokens.token` stores `crypto.HashToken(raw)` (hex SHA-256). `authService` hashes before `Store` and `FindByToken`; the raw token is returned only to the handler for the cookie.
 
 **Cookie auth:** `POST /api/auth/google` and `POST /api/auth/refresh` set two httpOnly cookies — `access_token` (Path=/api) and `refresh_token` (Path=/api/auth). `AuthMiddleware` reads `access_token` cookie first, falls back to `Authorization: Bearer` header (for CLI/Postman).
 
@@ -422,7 +423,7 @@ Four FX-injectable middlewares with named wrapper types:
 
 `oauth.GoogleOAuthClient` is an exported interface (single method `Validate(ctx, idToken, audience)`). Concrete impl is unexported `googleOAuthClient` embedding `*idtoken.Validator`.
 
-Backend validates **ID tokens only** (not the full OAuth flow). Use `make get-google-id-token` CLI to obtain ID tokens via OAuth 2.0 Authorization Code Flow for Postman testing.
+Backend validates **ID tokens only** (not the full OAuth flow). `authService.GoogleLogin` validates with audience `*cfg.GoogleClientID` and returns `CodeSystemInternal` if `GOOGLE_CLIENT_ID` is unset (an empty audience would skip the `aud` check). Use `make get-google-id-token` CLI to obtain ID tokens via OAuth 2.0 Authorization Code Flow for Postman testing.
 
 **UpdateEmail Google reauth:** `userService.UpdateEmail(ctx, id, email, idToken)` validates the ID token via `oauth.GoogleOAuthClient.Validate(ctx, idToken, *cfg.GoogleClientID)`, asserts the token's email claim matches the requested email, checks for cross-user email conflicts, then updates email + revokes all refresh tokens (`UserTokenRepository.RevokeByUserIdAndType`) inside the same UoW. Codes: `CodeUserEmailInvalidIdToken`, `CodeUserEmailMismatchedIdToken`, `CodeUserEmailConflict`.
 
@@ -734,8 +735,8 @@ When adding a new endpoint or service method, add at least: one happy-path test,
 - **Auth is Google OAuth only** — no email/password login exists.
 - **Soulbound tokens:** `CredentialRegistry._update()` blocks all transfers and burns (reverts with `CredentialTransferError`) — Solidity-side enforcement; backend should not attempt transfer flows.
 
-- **Policy checks** happen in `feature/*/policy.go`, not in middleware or domain.
-- **`migrate-down`** rolls back only ONE migration step, not all.
+- **Policy checks** happen in `feature/*/<feature>_policy.go`, not in middleware or domain.
+- **`migrate down`** rolls back only ONE migration step, not all.
 - **Environment files:** `.env` and `.env.docker` contain credentials and are NOT tracked by git; use `.env.example` as template.
 - **`GoogleOAuthClient` is an interface** (not concrete pointer) — `*oauth.GoogleOAuthClient` does not exist; use `oauth.GoogleOAuthClient` directly.
 - **Chain bindings:** hand-written code holds `chain.AuthorityBinding` / `chain.RegistryBinding`, not concrete `*contracts.Authority` / `*contracts.Registry`.
@@ -789,7 +790,7 @@ If Python's nonempty key and Go's value mismatch, AI requests fail with 401. An 
 - `Makefile` — canonical commands
 - `CredChain_postman_collection.json` — endpoint testing collection
 - `.air.toml` — hot reload config
-- `docker-compose.yml`: full stack (anvil + backend + nginx + postgres + mongo)
+- `docker-compose.yml`: full stack (anvil + golang + nginx + postgres + mongo)
 - `infrastructure/database/migrations/` — schema migrations
 - `locales/{en,id}.json` — i18n message catalog
 - `../AGENTS.md` (workspace root): multi-repo reference

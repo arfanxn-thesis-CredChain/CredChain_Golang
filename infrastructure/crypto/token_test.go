@@ -19,6 +19,10 @@ func TestMustGenerateRandomHex32_ValidHex(t *testing.T) {
 	assert.Len(t, bytes, 32)
 }
 
+func TestHashToken_KnownDigest(t *testing.T) {
+	assert.Equal(t, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", HashToken("hello"))
+}
+
 func TestMustGenerateRandomHex32_Uniqueness(t *testing.T) {
 	a := MustGenerateRandomHex32()
 	b := MustGenerateRandomHex32()

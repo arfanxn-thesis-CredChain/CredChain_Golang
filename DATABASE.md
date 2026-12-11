@@ -88,7 +88,7 @@ The recipient FK remains. Polymorphic subjects have no ordinary subject FK, incl
 Reference submission and reviewer alerts commit together. Approval/rejection preserves historical alerts and independent read state. Live pending-review workload is queried from subject tables, never counted from inbox rows. Credential lifecycle emails remain separate River jobs. Development notification fixtures derive from existing seeded credential histories; see [CREDENTIAL.md](CREDENTIAL.md).
 
 #### `user_tokens`
-Refresh token store. Single ENUM value (`refresh`). Supports single-use rotation, revocation, and expiry. **Requirement conflict:** tokens should be hashed before storage, but current issuance and repository lookup persist and compare the raw refresh-token value. Hash-at-rest protection is not implemented.
+Refresh token store. Single ENUM value (`refresh`). Supports single-use rotation, revocation, and expiry. `token` holds the hex SHA-256 of the refresh token (`crypto.HashToken`); `authService` hashes before every store and lookup, and only the raw value goes to the client cookie. Rows written before hashing no longer match, so those sessions must log in again.
 
 #### `user_units`
 Self-referencing org/faculty/program tree. `parent_id` FK → `user_units(id)` (NULL root), `name` VARCHAR(256), `active` BOOLEAN default true. `users.unit_id` references this table; Issuer seed rows get root faculty units, Holders get leaf study programs.

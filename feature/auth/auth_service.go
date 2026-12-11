@@ -52,9 +52,13 @@ func NewAuthService(p AuthServiceParams) AuthService {
 }
 
 func (s *authService) GoogleLogin(ctx context.Context, idToken string) (domain.User, domain.UserToken, string, error) {
+	// An empty audience makes idtoken skip the aud check, so refuse to run without a client ID.
+	if s.config.GoogleClientID == nil {
+		return domain.User{}, domain.UserToken{}, "", domain.NewError(domain.CodeSystemInternal, domain.WithError(errors.New("GOOGLE_CLIENT_ID is not configured")))
+	}
 	validateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	payload, err := s.oauthClient.Validate(validateCtx, idToken, "")
+	payload, err := s.oauthClient.Validate(validateCtx, idToken, *s.config.GoogleClientID)
 	if err != nil {
 		return domain.User{}, domain.UserToken{}, "", domain.NewError(domain.CodeAuthGoogleLoginInvalidToken, domain.WithError(err))
 	}
@@ -91,19 +95,21 @@ func (s *authService) GoogleLogin(ctx context.Context, idToken string) (domain.U
 		Id:        ulid.MustNew(ulid.Now(), nil).String(),
 		UserId:    user.Id,
 		Type:      domain.UserTokenTypeRefresh,
-		Token:     refreshTokenStr,
+		Token:     crypto.HashToken(refreshTokenStr),
 		ExpiresAt: &expiresAt,
 	}
 	storedTokens, err := s.userTokenRepo.Store(ctx, refreshToken)
 	if err != nil {
 		return domain.User{}, domain.UserToken{}, "", domain.NewError(domain.CodeSystemInternal, domain.WithError(err))
 	}
+	// The caller sets the raw token as the cookie; only its hash is persisted.
+	storedTokens[0].Token = refreshTokenStr
 
 	return user, storedTokens[0], accessToken, nil
 }
 
 func (s *authService) Refresh(ctx context.Context, refreshToken string) (domain.User, domain.UserToken, string, error) {
-	token, err := s.userTokenRepo.FindByToken(ctx, refreshToken)
+	token, err := s.userTokenRepo.FindByToken(ctx, crypto.HashToken(refreshToken))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return domain.User{}, domain.UserToken{}, "", domain.NewError(domain.CodeAuthRefreshInvalidToken)
@@ -158,7 +164,7 @@ func (s *authService) Refresh(ctx context.Context, refreshToken string) (domain.
 			Id:        ulid.MustNew(ulid.Now(), nil).String(),
 			UserId:    user.Id,
 			Type:      domain.UserTokenTypeRefresh,
-			Token:     newRefreshTokenStr,
+			Token:     crypto.HashToken(newRefreshTokenStr),
 			ExpiresAt: &expiresAt,
 		}
 		storedTokens, err := uow.UserToken().Store(ctx, newRefreshToken)
@@ -166,6 +172,7 @@ func (s *authService) Refresh(ctx context.Context, refreshToken string) (domain.
 			return domain.NewError(domain.CodeSystemInternal, domain.WithError(err))
 		}
 		newRefreshToken = storedTokens[0]
+		newRefreshToken.Token = newRefreshTokenStr
 
 		return nil
 	})
@@ -178,7 +185,7 @@ func (s *authService) Refresh(ctx context.Context, refreshToken string) (domain.
 }
 
 func (s *authService) LogoutByToken(ctx context.Context, refreshToken string) error {
-	token, err := s.userTokenRepo.FindByToken(ctx, refreshToken)
+	token, err := s.userTokenRepo.FindByToken(ctx, crypto.HashToken(refreshToken))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}

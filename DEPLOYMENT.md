@@ -64,7 +64,7 @@ build-push:
 	@echo "build-push: all 3 images built (amd64+arm64) and pushed"
 ```
 
-The target requests both architectures, but the Go Dockerfile hardcodes `GOARCH=amd64`. Treat Go ARM64 support as unresolved; a multi-platform manifest alone does not prove the ARM64 image contains a matching executable.
+The Go Dockerfile sets `GOARCH` from BuildKit's `TARGETARCH`, so each platform in the manifest gets a matching executable.
 
 **2. `docker-compose.yml` — port hardening.** Bind internal services to loopback so Docker's publish does not bypass the firewall. Only nginx stays public.
 ```yaml

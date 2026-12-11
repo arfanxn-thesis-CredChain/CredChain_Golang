@@ -14,7 +14,7 @@
 | `IssuerUserID` | `CHAR(26)` FK → `users.id`, nullable | Who minted it on-chain (stamped at approval for self-submissions; NULL while pending/rejected) |
 | `IssuerOrganizationID` | `CHAR(26)` FK → `credential_issuer_organizations.id`, NOT NULL | Existing approved, active organization required at submission/issue |
 | `TypeID` | `CHAR(26)` FK → `credential_types.id`, NOT NULL | Existing approved, active credential type required at submission/issue |
-| `Number` | `VARCHAR(256)`, nullable | Credential number; unique within an issuer organization (partial unique index) |
+| `Number` | `VARCHAR(256)`, nullable | Credential number; unique within an issuer organization (composite unique index) |
 | `RevokerUserID` | `CHAR(26)` FK → `users.id`, nullable | Who revoked it |
 | `Name` | `VARCHAR(256)`, NOT NULL | Human-readable label (e.g. "Bachelor's Degree") |
 | `Meta` | `JSONB` | Arbitrary metadata (institution, grade, etc.) |
@@ -508,10 +508,10 @@ Extendable to IPFS via `storage.Storage` interface.
 
 | Code | Constant | HTTP | Meaning |
 |------|----------|------|---------|
-| 400200 | `CodeCredentialIssueSuccess` | 200 | All credentials issued |
+| 400200 | `CodeCredentialIssueSuccess` | 201 | All credentials issued |
 | 400241 | `CodeCredentialIssueValidation` | 400 | Validation error (invalid MIME, file too large) |
 | 400242 | `CodeCredentialIssueDuplicateFileHash` | 409 | Duplicate file hash (an active credential already uses it, regardless of holder) |
-| 400243 | `CodeCredentialIssueHolderNotFound` | 400 | Target holder user not found |
+| 400243 | `CodeCredentialIssueHolderNotFound` | 404 | Target holder user not found |
 | 400244 | `CodeCredentialIssueBlockchainSyncFailed` | 500 | On-chain mint failed |
 | 400245 | `CodeCredentialIssueStorageFailed` | 500 | File storage failed (or empty path, or missing file_uri) |
 | 400246 | `CodeCredentialIssueHashFailed` | 500 | Hash computation failed |
@@ -537,18 +537,19 @@ The constants below remain available to credential service paths, including upda
 | 400341 | `CodeCredentialRevokeNotFound` | 404 | One or more credential IDs not found |
 | 400342 | `CodeCredentialRevokeAlreadyRevoked` | 409 | One or more credentials already revoked |
 | 400343 | `CodeCredentialRevokeBlockchainSyncFailed` | 500 | On-chain revocation failed |
-| 400344 | `CodeCredentialRevokeNotApproved` | 422 | Target lacks activation or is rejected; expired activated credentials can be revoked |
+| 400344 | `CodeCredentialRevokeNotApproved` | 409 | Target lacks activation or is rejected; expired activated credentials can be revoked |
+| 400345 | `CodeCredentialRevokeAlreadyExpired` | 409 | Defined and mapped but not returned (expired activated credentials remain revocable) |
 
 ### Credential Verify (40-04)
 
 | Code | Constant | HTTP | Meaning |
 |------|----------|------|---------|
 | 400400 | `CodeCredentialVerifySuccess` | 200 | Verify succeeded (unused — verdict codes used instead) |
-| 400440 | `CodeCredentialVerifyFailed` | 500 | General verify failure |
+| 400440 | `CodeCredentialVerifyFailed` | 422 | General verify failure |
 | 400441 | `CodeCredentialVerifyValidation` | 400 | Invalid input (bad file, wrong MIME, too large) |
-| 400442 | `CodeCredentialVerifyExtractNotReady` | 503 | Extraction not yet complete |
-| 400443 | `CodeCredentialVerifyExtractFailed` | 500 | Extraction previously failed |
-| 400444 | `CodeCredentialVerifyAiServiceFailed` | 502 | Python AI service unreachable/errored |
+| 400442 | `CodeCredentialVerifyExtractNotReady` | 409 | Extraction not yet complete |
+| 400443 | `CodeCredentialVerifyExtractFailed` | 422 | Extraction previously failed |
+| 400444 | `CodeCredentialVerifyAiServiceFailed` | 503 | Python AI service unreachable/errored |
 | 400445 | `CodeCredentialVerifyCredentialNotFound` | 404 | Matched credential not found in DB |
 | 400446 | `CodeCredentialVerifyDocumentUnreadable` | 422 | Uploaded file could not be read as a document |
 | 400447 | `CodeCredentialVerifyChainUnavailable` | 503 | Chain read could not complete; no verdict |
@@ -649,13 +650,13 @@ The constants below remain in `domain/codes.go`, but metadata resolve/suggest ro
 
 ### Taxonomy CRUD (40-08, 40-09, 40-10)
 
-The three lookup tables a credential resolves against share one code shape. Success codes are fetch/store/update/destroy in order.
+The three lookup tables a credential resolves against share one code shape. Success codes are fetch/store/update/destroy/submit/approve/reject in order. Review-state codes are already approved/already rejected/already pending (409) and not pending (400).
 
-| Domain | Success | Not found | Name duplicate |
-|--------|---------|-----------|----------------|
-| Credential Type | 400800-400803 | 400840 (404) | 400841 (409) |
-| Issuer Organization | 400900-400903 | 400940 (404) | 400941 (409) |
-| Competency | 401000-401003 | 401040 (404) | 401041 (409) |
+| Domain | Success | Not found | Name duplicate | Review state |
+|--------|---------|-----------|----------------|--------------|
+| Credential Type | 400800-400806 | 400840 (404) | 400841 (409) | 400842-400845 |
+| Issuer Organization | 400900-400906 | 400940 (404) | 400941 (409) | 400942-400945 |
+| Competency | 401000-401006 | 401040 (404) | 401041 (409) | 401042-401045 |
 
 Hard deletion is guarded: a row still referenced by a credential cannot be destroyed. Deactivating (`active = false`) is the everyday path; these codes are raised by the services and again by the repository's 23503 translation backstop (`domain/codes.go`):
 
@@ -748,7 +749,7 @@ Lifecycle Mutation (Issue / Approve / Reject / Revoke)
 - **Post-commit execution**: Notifications are enqueued strictly after database commits and on-chain transactions succeed. If a transaction fails or rolls back, no notification is queued.
 - **Delivery limits & fault tolerance**:
   - Enqueue failures are logged and swallowed; mutation endpoints always return success.
-  - Job uniqueness is keyed by `(credential_id, event)` with up to 5 retry attempts.
+  - Job uniqueness is keyed by `(credential_id, event)` with up to 5 attempts.
   - Non-retryable conditions (deleted user, missing user, empty email) cancel the job (`river.JobCancel`).
   - Transport failures (SMTP network/auth) trigger exponential backoff retries.
   - Commit-to-enqueue crashes may drop emails; SMTP acceptance races may cause duplicate emails. In-app rows are stored separately in `notifications` within the lifecycle transaction; they are not an email outbox. The River job kind `credential_notification`, worker, payload, and email event values remain credential-specific.
